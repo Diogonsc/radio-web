@@ -1,7 +1,7 @@
 # Status da implementação pós-auditoria (2026-12-13/14)
 
-Premissas adotadas (aguardando confirmação do Diogo): rádio única, painel como
-fonte da verdade sincronizando para o AzuraCast, assinatura fora do lançamento.
+Premissas confirmadas pelo Diogo: rádio única e sem assinatura. O painel como
+fonte da verdade sincronizando para o AzuraCast permanece uma premissa técnica.
 
 ## Feito
 
@@ -48,7 +48,7 @@ fonte da verdade sincronizando para o AzuraCast, assinatura fora do lançamento.
 - **Prisma generate** bloqueado nesta VM (download do engine); CI/servidor geram
   normalmente. Migration nova precisa ser aplicada (`prisma migrate deploy`).
 - **Jurídico**: preencher placeholders, validar LGPD/termos e processo ECAD.
-- **Produto**: confirmar rádio única vs SaaS, assinatura, audiência alvo/bitrate
+- **Produto**: definir audiência alvo/bitrate
   (CDN), histórico de audiência (coleta), ícones PWA/OG, cookie httpOnly (API
   ainda não emite; tokens em localStorage com refresh curto/rotacionado).
 - **Operação**: primeiro certificado, backup agendado + restore testado,
