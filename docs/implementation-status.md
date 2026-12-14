@@ -39,10 +39,13 @@ fonte da verdade sincronizando para o AzuraCast permanece uma premissa técnica.
 
 ## Pendente (depende de ambiente/decisão)
 
-- **Validação com AzuraCast real**: formato de `schedule_items`/`play_per_minutes`
-  e comportamento das playlists agendadas/jingle precisam de teste contra uma
-  estação real (aqui só mocks). Programa sem playlist vinculada gera playlist
-  agendada vazia + aviso no status — vincular conteúdo no painel.
+- **Validação com AzuraCast real**: contratos conferidos no código oficial e
+  corrigidos (type `once_per_x_minutes` + `is_jingle`, upload JSON base64,
+  schedule_items completos, histórico público); integração validada com mock
+  fiel ao contrato, incluindo falhas/recuperação (38 testes API). Falta rodar
+  o roteiro `docs/validacao-azuracast-real.md` contra a estação real
+  (spots tocando, DJ ao vivo, queda/volta). Programa sem playlist vinculada
+  gera playlist agendada vazia + aviso no status — vincular conteúdo.
 - **Docker não testado nesta VM** (sem Docker): compose validado sintaticamente;
   rodar `docker compose up --build` no servidor/PC e o smoke test completo.
 - **Prisma generate** bloqueado nesta VM (download do engine); CI/servidor geram
@@ -53,3 +56,19 @@ fonte da verdade sincronizando para o AzuraCast permanece uma premissa técnica.
   ainda não emite; tokens em localStorage com refresh curto/rotacionado).
 - **Operação**: primeiro certificado, backup agendado + restore testado,
   monitoramento/alertas externos, teste de estabilidade 72h do stream.
+
+## Correção de compatibilidade AzuraCast (2026-12-13)
+
+Incompatibilidades encontradas confrontando o código com o fonte oficial do
+AzuraCast e corrigidas: `type: "jingle"` não existe no enum (spots/vinhetas
+agora `once_per_x_minutes`/`once_per_x_songs` + `is_jingle: true`, sem
+requests/on-demand); upload era multipart na rota errada (oficial é JSON
+`{path, file: base64}` em `POST /files`); `schedule_items` sem
+`start_date`/`end_date`/`loop_once`; programas na mesma playlist se
+apagavam (substituição total — agora agrupados); grade obsoleta não era
+limpa; histórico público usava endpoint de Reports com parâmetro
+inexistente (agora `song_history` do nowplaying); associação de arquivo
+misturava objetos de leitura com ids de escrita. Validação: mock fiel ao
+contrato rejeitando payload inválido, cenários de 500/timeout/falha parcial/
+fora do ar com recuperação sem duplicar, stream chunked com queda e
+reconexão — `tmg-radio-api/test/azuracast-integration.spec.ts`.
