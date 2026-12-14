@@ -2,7 +2,6 @@ import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
 import * as fs from 'fs';
-import FormData from 'form-data';
 import { generateSecurePassword } from '../common/crypto';
 
 @Injectable()
@@ -22,7 +21,7 @@ export class AzuraCastService {
         'X-API-Key': apiKey,
         'Content-Type': 'application/json',
       },
-      timeout: 15000,
+      timeout: Number(config.get<string>('AZURACAST_TIMEOUT_MS', '15000')) || 15000,
     });
 
     this.http.interceptors.response.use(
@@ -60,43 +59,35 @@ export class AzuraCastService {
 
   // ─── Histórico de músicas ─────────────────────────────────────
   async getSongHistory(rows = 10): Promise<any[]> {
-    const { data } = await this.http.get(
-      `/api/station/${this.stationId}/history?rows=${rows}`,
-    );
-    return data;
+    // /api/station/{id}/history exige permissão Reports e não aceita `rows`
+    // (retorna 2 semanas). O histórico público oficial é o song_history do
+    // nowplaying — é ele que alimenta a página pública.
+    const { data } = await this.http.get(`/api/nowplaying/${this.stationId}`);
+    const history = Array.isArray(data.song_history) ? data.song_history : [];
+    return history.slice(0, Math.max(1, Math.min(rows || 10, 50)));
   }
 
   // ─── Upload de arquivo ────────────────────────────────────────
+  // Contrato oficial: POST /files é JSON { path, file: base64 }.
+  // (Multipart é /files/upload, protocolo Flow.js, e não devolve o id.)
   async uploadFile(
     buffer: Buffer,
     filename: string,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     mimeType = 'audio/mpeg',
   ): Promise<AzuraCastFile> {
-    const form = new FormData();
-    form.append('file', buffer, { filename, contentType: mimeType });
-
     const { data } = await this.http.post(
       `/api/station/${this.stationId}/files`,
-      form,
-      { headers: form.getHeaders() },
+      { path: filename, file: buffer.toString('base64') },
+      { maxBodyLength: Infinity, maxContentLength: Infinity, timeout: 120000 },
     );
     return data;
   }
 
-  /** Upload a partir de arquivo em disco (streaming, sem carregar em memória). */
+  /** Upload a partir de arquivo em disco (lê e codifica em base64, exigência da API). */
   async uploadFileFromPath(filePath: string, filename: string, mimeType: string): Promise<AzuraCastFile> {
-    const form = new FormData();
-    form.append('file', fs.createReadStream(filePath), {
-      filename,
-      contentType: mimeType,
-      knownLength: fs.statSync(filePath).size,
-    });
-    const { data } = await this.http.post(`/api/station/${this.stationId}/files`, form, {
-      headers: form.getHeaders(),
-      maxBodyLength: Infinity,
-      maxContentLength: Infinity,
-    });
-    return data;
+    const buffer = await fs.promises.readFile(filePath);
+    return this.uploadFile(buffer, filename, mimeType);
   }
 
   async listPlaylists(): Promise<any[]> {
@@ -150,12 +141,13 @@ export class AzuraCastService {
   // ─── Criar playlist ───────────────────────────────────────────
   async createPlaylist(
     name: string,
-    type = 'default',
+    type: AzuraCastPlaylistType = 'default',
     weight = 1,
+    options: Partial<AzuraCastPlaylistPayload> = {},
   ): Promise<AzuraCastPlaylist> {
     const { data } = await this.http.post(
       `/api/station/${this.stationId}/playlists`,
-      { name, type, weight, is_enabled: true },
+      { name, source: 'songs', type, weight, is_enabled: true, ...options },
     );
     return data;
   }
@@ -187,7 +179,8 @@ export class AzuraCastService {
     const { data: file } = await this.http.get(
       `/api/station/${this.stationId}/file/${fileId}`,
     );
-    const playlists = [...(file.playlists || []), playlistId];
+    const current = (file.playlists || []).map((p: any) => (typeof p === 'object' ? p.id : p));
+    const playlists = [...new Set([...current, playlistId])];
     await this.http.put(`/api/station/${this.stationId}/file/${fileId}`, {
       playlists,
     });
@@ -201,9 +194,9 @@ export class AzuraCastService {
     const { data: file } = await this.http.get(
       `/api/station/${this.stationId}/file/${fileId}`,
     );
-    const playlists = (file.playlists || []).filter(
-      (pid: number) => pid !== playlistId,
-    );
+    const playlists = (file.playlists || [])
+      .map((p: any) => (typeof p === 'object' ? p.id : p))
+      .filter((pid: number) => pid !== playlistId);
     await this.http.put(`/api/station/${this.stationId}/file/${fileId}`, {
       playlists,
     });
@@ -299,4 +292,40 @@ export interface AzuraCastStreamer {
   display_name: string;
   is_active: boolean;
   generatedPassword?: string;
+}
+
+/** Enum oficial PlaylistTypes do AzuraCast (não existe "jingle"/"advanced"). */
+export type AzuraCastPlaylistType =
+  | 'default'
+  | 'once_per_x_songs'
+  | 'once_per_x_minutes'
+  | 'once_per_hour'
+  | 'custom';
+
+export interface AzuraCastScheduleItem {
+  id?: number;
+  start_time: number; // HHMM inteiro (900 = 09:00), fuso da estação
+  end_time: number;
+  start_date: string | null;
+  end_date: string | null;
+  days: number[]; // ISO: 1=segunda ... 7=domingo; [] = todos
+  loop_once: boolean;
+}
+
+export interface AzuraCastPlaylistPayload {
+  name: string;
+  source: 'songs' | 'playlists' | 'remote_url' | 'requests';
+  type: AzuraCastPlaylistType;
+  order: 'shuffle' | 'random' | 'sequential';
+  weight: number;
+  is_enabled: boolean;
+  is_jingle: boolean;
+  play_per_songs: number;
+  play_per_minutes: number;
+  play_per_hour_minute: number;
+  include_in_requests: boolean;
+  include_in_on_demand: boolean;
+  avoid_duplicates: boolean;
+  backend_options: string[];
+  schedule_items: AzuraCastScheduleItem[];
 }

@@ -37,6 +37,7 @@ describe('SyncService — spots e grade (mock AzuraCast)', () => {
           { title: 'Tarde', dayOfWeek: 0, startTime: '14:00', endTime: '16:00', playlist: { name: 'Tarde Mix', azuracastId: 99 } },
         ]),
       },
+      playlist: { findMany: jest.fn(async () => []) },
       syncState: { upsert: jest.fn(async () => ({})), findUnique: jest.fn(async () => null) },
     };
     const azuracast: any = {
@@ -53,7 +54,7 @@ describe('SyncService — spots e grade (mock AzuraCast)', () => {
     const result = await sync.syncSpots();
     expect(result).toEqual({ activeSpots: 1, intervalMinutes: 15, playlistId: 555 });
     expect(azuracast.upsertPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ name: SPOTS_PLAYLIST_NAME, type: 'jingle', play_per_minutes: 15, is_enabled: true }),
+      expect.objectContaining({ name: SPOTS_PLAYLIST_NAME, type: 'once_per_x_minutes', is_jingle: true, play_per_minutes: 15, is_enabled: true, include_in_requests: false }),
       undefined,
     );
     expect(azuracast.setFilePlaylists).toHaveBeenCalledWith(10, [555]);
@@ -66,11 +67,11 @@ describe('SyncService — spots e grade (mock AzuraCast)', () => {
     expect(result.programs).toBe(2);
     expect(result.warnings).toHaveLength(1);
     expect(azuracast.upsertPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ schedule_items: [{ start_time: 800, end_time: 1000, days: [1] }] }),
+      expect.objectContaining({ schedule_items: [{ start_time: 800, end_time: 1000, start_date: null, end_date: null, days: [1], loop_once: false }] }),
       undefined,
     );
     expect(azuracast.upsertPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Tarde Mix', schedule_items: [{ start_time: 1400, end_time: 1600, days: [7] }] }),
+      expect.objectContaining({ name: 'Tarde Mix', schedule_items: [{ start_time: 1400, end_time: 1600, start_date: null, end_date: null, days: [7], loop_once: false }] }),
       99,
     );
   });

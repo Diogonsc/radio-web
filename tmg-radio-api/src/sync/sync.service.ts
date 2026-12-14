@@ -21,6 +21,8 @@ export function toAzuraCastTime(time: string): number {
 export class SyncService {
   private readonly logger = new Logger(SyncService.name);
   private running = false;
+  /** Base do backoff entre tentativas (testes reduzem para ~0). */
+  retryBaseMs = 2000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -81,7 +83,7 @@ export class SyncService {
       } catch (err: any) {
         lastError = err;
         this.logger.warn(`Tentativa ${attempt}/${attempts} de sync falhou: ${err.message}`);
-        if (attempt < attempts) await new Promise((r) => setTimeout(r, attempt * 2000));
+        if (attempt < attempts) await new Promise((r) => setTimeout(r, attempt * this.retryBaseMs));
       }
     }
     throw lastError;
@@ -107,10 +109,19 @@ export class SyncService {
 
     const playlist = await this.azuracast.upsertPlaylist(
       {
+        // Contrato oficial: não existe type "jingle". Vinheta/spot =
+        // type once_per_x_minutes + is_jingle (só oculta metadados).
         name: SPOTS_PLAYLIST_NAME,
-        type: 'jingle',
+        source: 'songs',
+        type: 'once_per_x_minutes',
+        order: 'shuffle',
         is_enabled: active.length > 0,
-        play_per_minutes: interval,
+        is_jingle: true,
+        play_per_minutes: Math.max(1, interval),
+        include_in_requests: false,
+        include_in_on_demand: false,
+        avoid_duplicates: false,
+        backend_options: [],
         weight: 1,
       },
       existing?.id,
@@ -144,30 +155,72 @@ export class SyncService {
     });
     const playlists = await this.azuracast.listPlaylists();
     const warnings: string[] = [];
-    let synced = 0;
 
+    // Agrupa por playlist de destino: schedule_items é substituição total,
+    // então vários programas na mesma playlist precisam ir numa lista só
+    // (antes, cada programa apagava o agendamento do anterior).
+    type Target = { name: string; existingId?: number; items: any[]; linked: boolean };
+    const targets = new Map<string, Target>();
     for (const program of programs as any[]) {
-      const scheduleItems = [{
+      const item = {
         start_time: toAzuraCastTime(program.startTime),
         end_time: toAzuraCastTime(program.endTime),
+        start_date: null,
+        end_date: null,
         days: [toAzuraCastDay(program.dayOfWeek)],
-      }];
+        loop_once: false,
+      };
       if (program.playlist) {
-        await this.azuracast.upsertPlaylist(
-          { name: program.playlist.name, is_enabled: true, schedule_items: scheduleItems },
-          program.playlist.azuracastId,
-        );
+        const key = `linked:${program.playlist.azuracastId}`;
+        const t = targets.get(key) || { name: program.playlist.name, existingId: program.playlist.azuracastId, items: [], linked: true };
+        t.items.push(item);
+        targets.set(key, t);
       } else {
         const name = `TMG Grade: ${program.title}`;
-        const existing = playlists.find((p: any) => p.name === name);
-        await this.azuracast.upsertPlaylist(
-          { name, type: 'default', is_enabled: true, schedule_items: scheduleItems },
-          existing?.id,
-        );
+        const existing = playlists.find((pl: any) => pl.name === name);
+        const t = targets.get(name) || { name, existingId: existing?.id, items: [], linked: false };
+        t.items.push(item);
+        targets.set(name, t);
         warnings.push(`Programa "${program.title}" sem playlist vinculada: playlist agendada criada vazia, vincule conteúdo no painel.`);
       }
-      synced++;
     }
-    return { programs: synced, warnings };
+
+    for (const target of targets.values()) {
+      await this.azuracast.upsertPlaylist(
+        target.linked
+          ? { name: target.name, is_enabled: true, schedule_items: target.items }
+          : { name: target.name, source: 'songs', type: 'default', is_enabled: true, schedule_items: target.items },
+        target.existingId,
+      );
+    }
+
+    // Recuperação/limpeza: playlists de grade de programas removidos ou
+    // desativados não podem continuar tocando com agendamento velho.
+    const activeNames = new Set([...targets.values()].map((t) => t.name));
+    let cleaned = 0;
+    for (const pl of playlists as any[]) {
+      if (typeof pl.name === 'string' && pl.name.startsWith('TMG Grade: ') && !activeNames.has(pl.name) && pl.is_enabled) {
+        await this.azuracast.upsertPlaylist(
+          { name: pl.name, is_enabled: false, schedule_items: [] },
+          pl.id,
+        );
+        cleaned++;
+      }
+    }
+    // Playlists do painel sem programa ativo: limpa agendamento sincronizado.
+    const linkedIds = new Set([...targets.values()].filter((t) => t.linked).map((t) => t.existingId));
+    const panelPlaylists = await this.prisma.playlist.findMany({ select: { name: true, azuracastId: true } }).catch(() => []);
+    for (const pp of panelPlaylists as any[]) {
+      if (linkedIds.has(pp.azuracastId)) continue;
+      const remote = (playlists as any[]).find((pl) => pl.id === pp.azuracastId);
+      if (remote?.schedule_items?.length) {
+        await this.azuracast.upsertPlaylist(
+          { name: pp.name, schedule_items: [] },
+          pp.azuracastId,
+        );
+        cleaned++;
+      }
+    }
+    return { programs: programs.length, warnings, cleaned };
   }
 }

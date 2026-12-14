@@ -8,11 +8,19 @@ import {
 } from './dto/playlists.dto';
 import { PlaylistType } from '../common/types/prisma-enums';
 
-const AZ_TYPE_MAP: Record<PlaylistType, string> = {
-  GENERAL: 'default',
-  JINGLES: 'jingle',
-  SPOTS: 'jingle',
-  SPECIAL: 'default',
+// Enum oficial do AzuraCast: não existe type "jingle". Vinheta/spot é
+// is_jingle=true + type de cadência (x músicas / x minutos).
+const AZ_TYPE_MAP: Record<PlaylistType, { type: any; options: Record<string, any> }> = {
+  GENERAL: { type: 'default', options: {} },
+  JINGLES: {
+    type: 'once_per_x_songs',
+    options: { is_jingle: true, play_per_songs: 3, include_in_requests: false, include_in_on_demand: false, avoid_duplicates: false },
+  },
+  SPOTS: {
+    type: 'once_per_x_minutes',
+    options: { is_jingle: true, play_per_minutes: 30, include_in_requests: false, include_in_on_demand: false, avoid_duplicates: false },
+  },
+  SPECIAL: { type: 'default', options: {} },
 };
 
 @Injectable()
@@ -24,12 +32,13 @@ export class PlaylistsService {
 
   async create(dto: CreatePlaylistDto) {
     const type = dto.type || PlaylistType.GENERAL;
-    const azType = AZ_TYPE_MAP[type];
+    const mapped = AZ_TYPE_MAP[type];
 
     const azPlaylist = await this.azuracast.createPlaylist(
       dto.name,
-      azType,
+      mapped.type,
       dto.weight || 1,
+      mapped.options,
     );
 
     return this.prisma.playlist.create({
@@ -71,10 +80,12 @@ export class PlaylistsService {
   async update(id: string, dto: UpdatePlaylistDto) {
     const playlist = await this.findOne(id);
 
+    const mapped = dto.type ? AZ_TYPE_MAP[dto.type] : null;
     await this.azuracast.updatePlaylist(playlist.azuracastId, {
-      name: dto.name,
-      weight: dto.weight,
+      name: dto.name ?? playlist.name,
+      weight: dto.weight ?? playlist.weight,
       is_enabled: playlist.isActive,
+      ...(mapped ? { type: mapped.type, ...mapped.options } : {}),
     }).catch(() => null);
 
     return this.prisma.playlist.update({
