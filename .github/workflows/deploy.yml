@@ -1,0 +1,25 @@
+name: Deploy (manual)
+
+# Deploy NUNCA é automático: rode manualmente em Actions > Deploy > Run workflow.
+# Requer secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY e a variável
+# DEPLOY_PATH (diretório do clone no servidor, ex.: /opt/radio-web).
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -e
+            cd "${{ vars.DEPLOY_PATH }}"
+            git pull origin main
+            cd tmg-radio-api
+            docker compose up -d --build api web nginx
+            docker compose ps

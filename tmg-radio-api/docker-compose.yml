@@ -1,13 +1,17 @@
+# Produção: somente o nginx expõe portas públicas (80/443).
+# Postgres, API, web e AzuraCast ficam na rede interna / loopback.
+# Segredos vêm do .env (obrigatórios, sem valor padrão): ver .env.example.
+
 services:
-  # ─── AzuraCast ────────────────────────────────────────────────
   azuracast:
     image: ghcr.io/azuracast/azuracast:latest
     container_name: tmg_azuracast
     ports:
-      - "8000:8000"   # Stream Icecast
-      - "8005:8005"   # Stream HLS
-      - "8006:8006"   # Stream HTTPS
-      - "8080:80"     # Painel web AzuraCast
+      # Loopback apenas: acesso público é via nginx (stream.tmgradio.com.br).
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8005:8005"
+      - "127.0.0.1:8006:8006"
+      - "127.0.0.1:8080:80"
     volumes:
       - azuracast_data:/var/azuracast
     environment:
@@ -17,21 +21,19 @@ services:
     networks:
       - tmg_network
 
-  # ─── PostgreSQL ───────────────────────────────────────────────
   postgres:
     image: postgres:15-alpine
     container_name: tmg_postgres
     environment:
       POSTGRES_DB: tmg_radio
-      POSTGRES_USER: ${DB_USER:-tmg_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-tmg_password}
+      POSTGRES_USER: ${DB_USER:?Defina DB_USER no .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no .env}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    ports:
-      - "${POSTGRES_PORT:-5437}:5432"
+    # Sem porta publicada: só a API (rede interna) acessa o banco.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tmg_user} -d tmg_radio"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:?} -d tmg_radio"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,38 +41,68 @@ services:
     networks:
       - tmg_network
 
-  # ─── NestJS API ───────────────────────────────────────────────
   api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: tmg_api
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     environment:
-      DATABASE_URL: postgresql://${DB_USER:-tmg_user}:${DB_PASSWORD:-tmg_password}@postgres:5432/tmg_radio
+      DATABASE_URL: postgresql://${DB_USER:?}:${DB_PASSWORD:?}@postgres:5432/tmg_radio
       AZURACAST_URL: http://azuracast:80
-      AZURACAST_API_KEY: ${AZURACAST_API_KEY}
+      AZURACAST_API_KEY: ${AZURACAST_API_KEY:?Defina AZURACAST_API_KEY no .env}
       AZURACAST_STATION_ID: ${AZURACAST_STATION_ID:-1}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Defina JWT_REFRESH_SECRET no .env}
+      STREAM_PASSWORD_ENCRYPTION_KEY: ${STREAM_PASSWORD_ENCRYPTION_KEY:?Defina STREAM_PASSWORD_ENCRYPTION_KEY no .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
-      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      CORS_ORIGIN: ${CORS_ORIGIN:?Defina CORS_ORIGIN no .env}
       PORT: 3001
       NODE_ENV: production
       UPLOAD_DIR: /app/uploads/podcasts
       SITE_URL: ${SITE_URL:-https://tmgradio.com.br}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-https://api.tmgradio.com.br/api}
+      TZ: America/Sao_Paulo
     volumes:
       - podcast_uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     restart: unless-stopped
     networks:
       - tmg_network
 
-  # ─── Nginx (Reverse Proxy + SSL) ──────────────────────────────
+  web:
+    build:
+      context: ../tmg-radio-web
+      dockerfile: Dockerfile
+    container_name: tmg_web
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.tmgradio.com.br/api}
+      TZ: America/Sao_Paulo
+    depends_on:
+      - api
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    restart: unless-stopped
+    networks:
+      - tmg_network
+
   nginx:
     image: nginx:alpine
     container_name: tmg_nginx
@@ -79,14 +111,29 @@ services:
       - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/conf.d:/etc/nginx/conf.d:ro
       - certbot_webroot:/var/www/certbot
       - certbot_certs:/etc/letsencrypt:ro
     depends_on:
       - api
+      - web
+      - azuracast
     restart: unless-stopped
     networks:
       - tmg_network
+
+  # Renovação automática do certificado (perfil opcional):
+  #   docker compose --profile certbot run --rm certbot
+  # Primeira emissão (uma vez, com DNS apontando para o servidor):
+  #   docker compose --profile certbot run --rm certbot certonly --webroot \
+  #     -w /var/www/certbot -d tmgradio.com.br -d www.tmgradio.com.br \
+  #     -d api.tmgradio.com.br -d stream.tmgradio.com.br --email SEU_EMAIL --agree-tos
+  certbot:
+    image: certbot/certbot
+    profiles: ["certbot"]
+    volumes:
+      - certbot_webroot:/var/www/certbot
+      - certbot_certs:/etc/letsencrypt
+    entrypoint: ["certbot", "renew", "--webroot", "-w", "/var/www/certbot", "--quiet"]
 
 volumes:
   azuracast_data:
