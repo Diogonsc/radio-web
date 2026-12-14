@@ -6,48 +6,49 @@ import {
 import { PrismaService } from '../prisma.service';
 import { AzuraCastService } from '../azuracast/azuracast.service';
 import { CreateSpotDto, UpdateSpotDto } from './dto/spots.dto';
+import { assertAudioFile } from '../common/audio-file';
+import { removeQuietly } from '../common/upload';
+import { SyncService } from '../sync/sync.service';
+import { Optional } from '@nestjs/common';
+import * as crypto from 'crypto';
 
-const ALLOWED_MIME_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/x-aac', 'audio/mp4', 'audio/wav'];
-const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB
+const MAX_FILE_SIZE = 20 * 1024 * 1024; // 20MB (também aplicado no multer)
 
 @Injectable()
 export class SpotsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly azuracast: AzuraCastService,
+    @Optional() private readonly sync?: SyncService,
   ) {}
 
   async upload(file: Express.Multer.File, dto: CreateSpotDto) {
-    if (!file) throw new BadRequestException('Arquivo de áudio obrigatório');
-    if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-      throw new BadRequestException('Formato inválido. Use MP3, AAC ou WAV.');
+    if (!file?.path) throw new BadRequestException('Arquivo de áudio obrigatório');
+    try {
+      if (file.size > MAX_FILE_SIZE) {
+        throw new BadRequestException('Arquivo muito grande. Máximo 20MB para spots.');
+      }
+      const type = await assertAudioFile(file.path, ['mp3', 'aac', 'm4a', 'wav']);
+      const filename = `SPOT_${Date.now()}_${crypto.randomUUID()}${type.ext}`;
+      const azFile = await this.azuracast.uploadFileFromPath(file.path, filename, type.mime);
+      await this.azuracast.updateFileMeta(azFile.id, { title: dto.name, artist: dto.advertiser }).catch(() => null);
+      const spot = await this.prisma.spot.create({
+        data: {
+          name: dto.name,
+          advertiser: dto.advertiser,
+          audioUrl: `/api/station/1/file/${azFile.id}/download`,
+          azuracastFileId: azFile.id,
+          intervalMinutes: dto.intervalMinutes ?? 30,
+          startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
+          endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
+          isActive: true,
+        },
+      });
+      this.sync?.triggerAsync();
+      return spot;
+    } finally {
+      await removeQuietly(file.path);
     }
-    if (file.size > MAX_FILE_SIZE) {
-      throw new BadRequestException('Arquivo muito grande. Máximo 20MB para spots.');
-    }
-
-    // Faz upload no AzuraCast com nome identificável
-    const filename = `SPOT_${dto.advertiser.replace(/\s+/g, '_')}_${Date.now()}${this.ext(file.mimetype)}`;
-    const azFile = await this.azuracast.uploadFile(file.buffer, filename, file.mimetype);
-
-    // Atualiza metadados
-    await this.azuracast.updateFileMeta(azFile.id, {
-      title: dto.name,
-      artist: dto.advertiser,
-    }).catch(() => null);
-
-    return this.prisma.spot.create({
-      data: {
-        name: dto.name,
-        advertiser: dto.advertiser,
-        audioUrl: `/api/station/1/file/${azFile.id}/download`,
-        azuracastFileId: azFile.id,
-        intervalMinutes: dto.intervalMinutes ?? 30,
-        startsAt: dto.startsAt ? new Date(dto.startsAt) : null,
-        endsAt: dto.endsAt ? new Date(dto.endsAt) : null,
-        isActive: true,
-      },
-    });
   }
 
   async findAll() {
@@ -86,7 +87,7 @@ export class SpotsService {
 
   async update(id: string, dto: UpdateSpotDto) {
     await this.findOne(id);
-    return this.prisma.spot.update({
+    const updated = await this.prisma.spot.update({
       where: { id },
       data: {
         ...dto,
@@ -94,6 +95,8 @@ export class SpotsService {
         endsAt: dto.endsAt ? new Date(dto.endsAt) : undefined,
       },
     });
+    this.sync?.triggerAsync();
+    return updated;
   }
 
   async remove(id: string) {
@@ -102,18 +105,8 @@ export class SpotsService {
     await this.azuracast.deleteFile(spot.azuracastFileId).catch(() => null);
     await this.prisma.spot.delete({ where: { id } });
 
+    this.sync?.triggerAsync();
     return { message: 'Spot removido com sucesso' };
   }
 
-  private ext(mime: string): string {
-    const map: Record<string, string> = {
-      'audio/mpeg': '.mp3',
-      'audio/mp3': '.mp3',
-      'audio/aac': '.aac',
-      'audio/x-aac': '.aac',
-      'audio/mp4': '.m4a',
-      'audio/wav': '.wav',
-    };
-    return map[mime] || '.mp3';
-  }
 }

@@ -1,6 +1,9 @@
 import { Injectable, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance } from 'axios';
+import * as fs from 'fs';
+import FormData from 'form-data';
+import { generateSecurePassword } from '../common/crypto';
 
 @Injectable()
 export class AzuraCastService {
@@ -69,7 +72,6 @@ export class AzuraCastService {
     filename: string,
     mimeType = 'audio/mpeg',
   ): Promise<AzuraCastFile> {
-    const FormData = require('form-data');
     const form = new FormData();
     form.append('file', buffer, { filename, contentType: mimeType });
 
@@ -78,6 +80,47 @@ export class AzuraCastService {
       form,
       { headers: form.getHeaders() },
     );
+    return data;
+  }
+
+  /** Upload a partir de arquivo em disco (streaming, sem carregar em memória). */
+  async uploadFileFromPath(filePath: string, filename: string, mimeType: string): Promise<AzuraCastFile> {
+    const form = new FormData();
+    form.append('file', fs.createReadStream(filePath), {
+      filename,
+      contentType: mimeType,
+      knownLength: fs.statSync(filePath).size,
+    });
+    const { data } = await this.http.post(`/api/station/${this.stationId}/files`, form, {
+      headers: form.getHeaders(),
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+    return data;
+  }
+
+  async listPlaylists(): Promise<any[]> {
+    const { data } = await this.http.get(`/api/station/${this.stationId}/playlists`);
+    return data;
+  }
+
+  /** Cria/atualiza playlist com payload completo (tipo, agendamento, jingle etc.). */
+  async upsertPlaylist(payload: Record<string, any>, existingId?: number): Promise<any> {
+    if (existingId) {
+      const { data } = await this.http.put(`/api/station/${this.stationId}/playlist/${existingId}`, payload);
+      return data;
+    }
+    const { data } = await this.http.post(`/api/station/${this.stationId}/playlists`, payload);
+    return data;
+  }
+
+  /** Define exatamente em quais playlists um arquivo está (usado pela sincronização). */
+  async setFilePlaylists(fileId: number, playlistIds: number[]): Promise<void> {
+    await this.http.put(`/api/station/${this.stationId}/file/${fileId}`, { playlists: playlistIds });
+  }
+
+  async getFile(fileId: number): Promise<any> {
+    const { data } = await this.http.get(`/api/station/${this.stationId}/file/${fileId}`);
     return data;
   }
 
@@ -120,7 +163,7 @@ export class AzuraCastService {
   // ─── Atualizar playlist ───────────────────────────────────────
   async updatePlaylist(
     playlistId: number,
-    payload: Partial<{ name: string; weight: number; is_enabled: boolean }>,
+    payload: Record<string, any>,
   ): Promise<void> {
     await this.http.put(
       `/api/station/${this.stationId}/playlist/${playlistId}`,
@@ -210,12 +253,8 @@ export class AzuraCastService {
   }
 
   // ─── Gerador de senha ─────────────────────────────────────────
-  private generatePassword(length = 16): string {
-    const chars =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@#$!';
-    return Array.from({ length }, () =>
-      chars.charAt(Math.floor(Math.random() * chars.length)),
-    ).join('');
+  private generatePassword(length = 20): string {
+    return generateSecurePassword(length);
   }
 }
 

@@ -6,7 +6,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes, ApiBody,
 } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
+import { audioUploadOptions } from '../common/upload';
 import { SpotsService } from './spots.service';
 import { CreateSpotDto, UpdateSpotDto } from './dto/spots.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -37,7 +37,7 @@ export class SpotsController {
       required: ['file', 'name', 'advertiser'],
     },
   })
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('file', audioUploadOptions(20)))
   upload(
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: CreateSpotDto,

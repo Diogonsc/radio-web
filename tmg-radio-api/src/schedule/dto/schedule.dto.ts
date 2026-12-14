@@ -49,6 +49,11 @@ export class CreateScheduleDto {
   @IsOptional()
   @IsString()
   coverImageUrl?: string;
+
+  @ApiPropertyOptional({ description: 'Playlist do painel que entra no ar neste horário (sincronizada com o AzuraCast)' })
+  @IsOptional()
+  @IsString()
+  playlistId?: string;
 }
 
 export class UpdateScheduleDto extends PartialType(CreateScheduleDto) {}

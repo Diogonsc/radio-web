@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { CreateScheduleDto, UpdateScheduleDto } from './dto/schedule.dto';
+import { nowInRadioTimezone } from '../common/timezone';
+import { SyncService } from '../sync/sync.service';
+import { Optional } from '@nestjs/common';
 
 const DAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
 @Injectable()
 export class ScheduleService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly sync?: SyncService) {}
 
   async create(dto: CreateScheduleDto) {
     await this.validateNoConflict(dto.dayOfWeek, dto.startTime, dto.endTime);
@@ -16,7 +19,7 @@ export class ScheduleService {
       if (!dj) throw new NotFoundException('DJ não encontrado');
     }
 
-    return this.prisma.schedule.create({
+    const created = await this.prisma.schedule.create({
       data: {
         ...dto,
         overrideDate: dto.overrideDate ? new Date(dto.overrideDate) : null,
@@ -24,6 +27,8 @@ export class ScheduleService {
       },
       include: { dj: { select: { id: true, name: true, avatarUrl: true } } },
     });
+    this.sync?.triggerAsync();
+    return created;
   }
 
   async findAll() {
@@ -52,9 +57,7 @@ export class ScheduleService {
   }
 
   async findNow() {
-    const now = new Date();
-    const day = now.getDay(); // 0-6
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const { dayOfWeek: day, time } = nowInRadioTimezone();
 
     const programs = await this.prisma.schedule.findMany({
       where: {
@@ -70,9 +73,7 @@ export class ScheduleService {
   }
 
   async findNext() {
-    const now = new Date();
-    const day = now.getDay();
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const { dayOfWeek: day, time } = nowInRadioTimezone();
 
     // Tenta encontrar próximo no mesmo dia
     let next = await this.prisma.schedule.findFirst({
@@ -117,7 +118,7 @@ export class ScheduleService {
       await this.validateNoConflict(dto.dayOfWeek, dto.startTime, dto.endTime, id);
     }
 
-    return this.prisma.schedule.update({
+    const updated = await this.prisma.schedule.update({
       where: { id },
       data: {
         ...dto,
@@ -125,6 +126,8 @@ export class ScheduleService {
       },
       include: { dj: { select: { id: true, name: true, avatarUrl: true } } },
     });
+    this.sync?.triggerAsync();
+    return updated;
   }
 
   async remove(id: string) {
@@ -133,6 +136,7 @@ export class ScheduleService {
       where: { id },
       data: { isActive: false },
     });
+    this.sync?.triggerAsync();
     return { message: 'Programa removido da grade' };
   }
 

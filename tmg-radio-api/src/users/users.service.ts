@@ -9,6 +9,7 @@ import { AzuraCastService } from '../azuracast/azuracast.service';
 import { CreateUserDto, UpdateUserDto } from './dto/users.dto';
 import { Role } from '../common/types/prisma-enums';
 import * as bcrypt from 'bcryptjs';
+import { encryptSecret, decryptSecret } from '../common/crypto';
 
 const USER_SELECT = {
   id: true,
@@ -54,7 +55,7 @@ export class UsersService {
           username,
         );
         azuracastStreamerId = streamer.id;
-        streamPassword = streamer.generatedPassword;
+        streamPassword = streamer.generatedPassword ? encryptSecret(streamer.generatedPassword) : null;
         streamUsername = streamer.streamer_username;
       } catch (err) {
         // Provisiona o usuário mesmo se AzuraCast falhar (configurar depois)
@@ -111,11 +112,19 @@ export class UsersService {
       if (exists) throw new ConflictException('E-mail já em uso por outro usuário');
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id },
       data,
       select: USER_SELECT,
     });
+    if (dto.password) {
+      // Troca de senha invalida todas as sessões (refresh tokens).
+      await this.prisma.refreshToken.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }).catch(() => undefined);
+    }
+    return updated;
   }
 
   async deactivate(id: string) {
@@ -132,6 +141,10 @@ export class UsersService {
       }
     }
 
+    await this.prisma.refreshToken.updateMany({
+      where: { userId: id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }).catch(() => undefined);
     return this.prisma.user.update({
       where: { id },
       data: { isActive: false },
@@ -180,7 +193,7 @@ export class UsersService {
       server: process.env.AZURACAST_URL || '',
       mountPoint: '/live',
       streamUsername: user.streamUsername,
-      streamPassword: user.streamPassword,
+      streamPassword: decryptSecret(user.streamPassword),
       port: 8000,
       stationName: config?.name || 'TMG Rádio Web',
     };

@@ -1,14 +1,14 @@
 import {
   Controller, Get, Post, Patch, Delete,
   Body, Param, Query, UseInterceptors, UploadedFile,
-  Res, Header,
+  Res, Header, Req,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes, ApiBody, ApiQuery,
 } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
-import { Response } from 'express';
+import { audioUploadOptions } from '../common/upload';
+import { Response, Request } from 'express';
 import { PodcastsService } from './podcasts.service';
 import {
   CreateEpisodeDto,
@@ -46,7 +46,7 @@ export class PodcastsController {
       required: ['file', 'title', 'showName'],
     },
   })
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('file', audioUploadOptions(500)))
   upload(
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: CreateEpisodeDto,
@@ -87,9 +87,23 @@ export class PodcastsController {
     res.send(xml);
   }
 
+  @Get('audio/:filename')
+  @Public()
+  @ApiOperation({ summary: 'Áudio do episódio publicado, com suporte a Range (PUBLIC)' })
+  async streamAudio(@Param('filename') filename: string, @Req() req: Request, @Res() res: Response) {
+    return this.podcastsService.streamAudioByFilename(filename, req, res);
+  }
+
+  @Get(':id/audio')
+  @Public()
+  @ApiOperation({ summary: 'Áudio do episódio publicado por ID (PUBLIC)' })
+  async streamAudioById(@Param('id') id: string, @Req() req: Request, @Res() res: Response) {
+    return this.podcastsService.streamAudioById(id, req, res);
+  }
+
   @Get(':id')
   @Public()
-  @ApiOperation({ summary: 'Detalhe do episódio (PUBLIC)' })
+  @ApiOperation({ summary: 'Detalhe do episódio publicado (PUBLIC)' })
   findOne(@Param('id') id: string) {
     return this.podcastsService.findOne(id);
   }

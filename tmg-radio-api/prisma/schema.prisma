@@ -29,8 +29,34 @@ model User {
 
   schedules             Schedule[]
   episodes              Episode[]
+  refreshTokens         RefreshToken[]
 
   @@map("users")
+}
+
+model RefreshToken {
+  id           String    @id @default(cuid())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model SyncState {
+  id            String    @id
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  details       Json?
+  updatedAt     DateTime  @updatedAt
+
+  @@map("sync_state")
 }
 
 model Track {
@@ -63,6 +89,7 @@ model Playlist {
   updatedAt       DateTime       @updatedAt
 
   playlistTracks  PlaylistTrack[]
+  schedules       Schedule[]
 
   @@map("playlists")
 }
@@ -114,6 +141,8 @@ model Schedule {
   isRecurring   Boolean   @default(true)
   overrideDate  DateTime?
   coverImageUrl String?
+  playlist      Playlist? @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  playlistId    String?
   isActive      Boolean   @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt

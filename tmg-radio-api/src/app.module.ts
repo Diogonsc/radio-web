@@ -11,6 +11,9 @@ import { SpotsModule } from './spots/spots.module';
 import { ScheduleModule } from './schedule/schedule.module';
 import { PodcastsModule } from './podcasts/podcasts.module';
 import { AzuraCastModule } from './azuracast/azuracast.module';
+import { SyncModule } from './sync/sync.module';
+import { HealthModule } from './health/health.module';
+import { validateEnv } from './common/env';
 
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
@@ -23,6 +26,7 @@ import { Reflector } from '@nestjs/core';
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: ['.env.local', '.env'],
+      validate: validateEnv,
     }),
 
     // Cron jobs (usado internamente pelo NestJS)
@@ -37,6 +41,8 @@ import { Reflector } from '@nestjs/core';
     ScheduleModule,
     PodcastsModule,
     AzuraCastModule,
+    SyncModule,
+    HealthModule,
   ],
   providers: [
     // Guard JWT aplicado globalmente — rotas públicas usam @Public()

@@ -6,9 +6,11 @@ import {
 import { PrismaService } from '../prisma.service';
 import { AzuraCastService } from '../azuracast/azuracast.service';
 import { CreateTrackDto, UpdateTrackDto, TrackQueryDto } from './dto/tracks.dto';
+import { assertAudioFile } from '../common/audio-file';
+import { removeQuietly } from '../common/upload';
+import * as crypto from 'crypto';
 
-const ALLOWED_MIME_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/x-aac', 'audio/mp4'];
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB (também aplicado no multer)
 
 @Injectable()
 export class TracksService {
@@ -18,45 +20,29 @@ export class TracksService {
   ) {}
 
   async upload(file: Express.Multer.File, dto: CreateTrackDto) {
-    if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
-      throw new BadRequestException(
-        'Formato inválido. Use MP3 ou AAC.',
-      );
+    if (!file?.path) throw new BadRequestException('Arquivo de áudio obrigatório');
+    try {
+      if (file.size > MAX_FILE_SIZE) {
+        throw new BadRequestException('Arquivo muito grande. Máximo 50MB.');
+      }
+      const type = await assertAudioFile(file.path, ['mp3', 'aac', 'm4a']);
+      const filename = `track_${Date.now()}_${crypto.randomUUID()}${type.ext}`;
+      const azFile = await this.azuracast.uploadFileFromPath(file.path, filename, type.mime);
+      await this.azuracast.updateFileMeta(azFile.id, {
+        title: dto.title, artist: dto.artist, album: dto.album, genre: dto.genre,
+      }).catch(() => null);
+      return this.prisma.track.create({
+        data: {
+          title: dto.title, artist: dto.artist, album: dto.album, genre: dto.genre,
+          durationSeconds: azFile.media?.length || 0,
+          azuracastFileId: azFile.id,
+          artUrl: azFile.media?.art || null,
+          fileSizeBytes: file.size,
+        },
+      });
+    } finally {
+      await removeQuietly(file.path);
     }
-    if (file.size > MAX_FILE_SIZE) {
-      throw new BadRequestException('Arquivo muito grande. Máximo 50MB.');
-    }
-
-    // Envia para AzuraCast
-    const azFile = await this.azuracast.uploadFile(
-      file.buffer,
-      file.originalname,
-      file.mimetype,
-    );
-
-    // Atualiza metadados no AzuraCast
-    await this.azuracast.updateFileMeta(azFile.id, {
-      title: dto.title,
-      artist: dto.artist,
-      album: dto.album,
-      genre: dto.genre,
-    }).catch(() => null); // não bloqueia se falhar
-
-    // Salva no banco
-    const track = await this.prisma.track.create({
-      data: {
-        title: dto.title,
-        artist: dto.artist,
-        album: dto.album,
-        genre: dto.genre,
-        durationSeconds: azFile.media?.length || 0,
-        azuracastFileId: azFile.id,
-        artUrl: azFile.media?.art || null,
-        fileSizeBytes: file.size,
-      },
-    });
-
-    return track;
   }
 
   async findAll(query: TrackQueryDto) {

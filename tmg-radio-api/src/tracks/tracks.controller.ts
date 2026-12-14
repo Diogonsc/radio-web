@@ -6,7 +6,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes, ApiBody,
 } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
+import { audioUploadOptions } from '../common/upload';
 import { TracksService } from './tracks.service';
 import { CreateTrackDto, UpdateTrackDto, TrackQueryDto } from './dto/tracks.dto';
 import { Roles } from '../common/decorators/roles.decorator';
@@ -35,7 +35,7 @@ export class TracksController {
       required: ['file', 'title', 'artist'],
     },
   })
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('file', audioUploadOptions(50)))
   upload(
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: CreateTrackDto,
