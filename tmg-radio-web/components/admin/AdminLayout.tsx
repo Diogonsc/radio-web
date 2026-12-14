@@ -34,7 +34,6 @@ const LABELS: Record<string, string> = {
   analytics: 'Estatísticas',
   identidade: 'Identidade',
   configuracoes: 'Configurações',
-  assinatura: 'Assinatura',
   spots: 'Spots',
   podcasts: 'Podcasts',
   djs: 'DJs',

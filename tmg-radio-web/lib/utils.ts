@@ -44,10 +44,18 @@ export function isProgramLive(startTime: string, endTime: string, dayOfWeek: num
   return current >= startTime && current < endTime;
 }
 
-// ─── Placeholder de imagem ───────────────────────────────────────────────────
+// ─── Placeholder de imagem (SVG local, sem serviço externo) ─────────────────
 export function albumArtFallback(title?: string, artist?: string): string {
-  const text = encodeURIComponent(`${artist || 'TMG'}\n${title || 'Rádio'}`);
-  return `https://via.placeholder.com/300/12121C/5360F1?text=${text}`;
+  const escapeXml = (v: string) =>
+    v.replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c] as string));
+  const line1 = escapeXml((artist || 'TMG').slice(0, 24));
+  const line2 = escapeXml((title || 'Rádio').slice(0, 24));
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300">` +
+    `<rect width="300" height="300" fill="#12121C"/>` +
+    `<text x="150" y="140" fill="#8B93FF" font-family="sans-serif" font-size="20" text-anchor="middle">${line1}</text>` +
+    `<text x="150" y="172" fill="#E5E7EB" font-family="sans-serif" font-size="16" text-anchor="middle">${line2}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 // ─── Classe condicional (shadcn + Tailwind) ──────────────────────────────────

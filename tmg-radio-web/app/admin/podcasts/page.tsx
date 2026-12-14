@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Eye, Plus, Trash2 } from 'lucide-react';
 import AdminLayout from '@/components/admin/AdminLayout';
 import api from '@/lib/api';
+import { podcastRssUrl } from '@/lib/config';
 import { Episode, User } from '@/types';
 import { formatDate, formatDuration, formatFileSize } from '@/lib/utils';
 import { useAuth } from '@/hooks/useAuth';
@@ -35,7 +36,7 @@ export default function PodcastsAdminPage() {
 
   const isAdmin = user?.role === 'ADMIN';
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const endpoint = isAdmin ? '/api/podcasts/admin' : '/api/podcasts?limit=50';
       const [ep, usr] = await Promise.all([
@@ -47,9 +48,9 @@ export default function PodcastsAdminPage() {
       setDjs(Array.isArray(usr.data) ? usr.data : []);
     } catch { setError('Erro ao carregar episódios'); }
     finally { setLoading(false); }
-  };
+  }, [isAdmin]);
 
-  useEffect(() => { if (user) load(); }, [user]);
+  useEffect(() => { if (user) load(); }, [user, load]);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +104,7 @@ export default function PodcastsAdminPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold">Podcasts & Episódios</h1>
-            <a href="/api/podcasts/rss.xml" target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline mt-1 inline-block">
+            <a href={podcastRssUrl()} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline mt-1 inline-block">
               Ver feed RSS →
             </a>
           </div>

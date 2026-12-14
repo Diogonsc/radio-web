@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+.git
+.env
+.env.*
+!.env.example
+public/sw.js
+public/workbox-*.js
+*.log
+*.tsbuildinfo
+.DS_Store
+tests
+Dockerfile
+.dockerignore

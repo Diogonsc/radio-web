@@ -87,7 +87,6 @@ const data = {
       icon: Settings2,
       items: [
         { title: "Geral", url: "/admin/configuracoes" },
-        { title: "Assinatura", url: "/admin/assinatura" },
       ],
     },
   ],

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { EpisodesResponse } from '@/types';
+import { API_URL, podcastRssUrl } from '@/lib/config';
 import EpisodeCard from '@/components/podcast/EpisodeCard';
 import Link from 'next/link';
 import { Rss } from 'lucide-react';
@@ -8,26 +9,30 @@ import { Button } from '@/components/ui/button';
 export const metadata: Metadata = { title: 'Podcasts' };
 export const revalidate = 120;
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
+type Result<T> = { data: T; error: boolean };
 
-async function getEpisodes(page = 1, show?: string): Promise<EpisodesResponse> {
+async function getEpisodes(page = 1, show?: string): Promise<Result<EpisodesResponse>> {
+  const empty: EpisodesResponse = { data: [], meta: { total: 0, page: 1, limit: 12, totalPages: 0 } };
   try {
     const params = new URLSearchParams({ page: String(page), limit: '12' });
     if (show) params.set('showName', show);
-    const res = await fetch(`${API}/api/podcasts?${params}`);
-    if (!res.ok) return { data: [], meta: { total: 0, page: 1, limit: 12, totalPages: 0 } };
-    return res.json();
+    const res = await fetch(`${API_URL}/api/podcasts?${params}`);
+    if (!res.ok) return { data: empty, error: true };
+    return { data: await res.json(), error: false };
   } catch {
-    return { data: [], meta: { total: 0, page: 1, limit: 12, totalPages: 0 } };
+    return { data: empty, error: true };
   }
 }
 
 async function getShows(): Promise<string[]> {
   try {
-    const res = await fetch(`${API}/api/podcasts/shows`);
+    const res = await fetch(`${API_URL}/api/podcasts/shows`);
     if (!res.ok) return [];
-    return res.json();
-  } catch { return []; }
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
 }
 
 interface Props {
@@ -35,10 +40,10 @@ interface Props {
 }
 
 export default async function PodcastsPage({ searchParams }: Props) {
-  const page = Number(searchParams.page) || 1;
+  const page = Math.max(1, Number(searchParams.page) || 1);
   const show = searchParams.show;
 
-  const [{ data: episodes, meta }, shows] = await Promise.all([
+  const [{ data: { data: episodes, meta }, error }, shows] = await Promise.all([
     getEpisodes(page, show),
     getShows(),
   ]);
@@ -49,12 +54,14 @@ export default async function PodcastsPage({ searchParams }: Props) {
         <div>
           <h1 className="font-display text-4xl font-semibold mb-2">Podcasts</h1>
           <p className="text-muted-foreground">
-            {meta.total} episódio{meta.total !== 1 ? 's' : ''} disponível{meta.total !== 1 ? 'is' : ''}
+            {error
+              ? 'Não foi possível carregar os episódios agora.'
+              : `${meta.total} episódio${meta.total !== 1 ? 's' : ''} disponível${meta.total !== 1 ? 'is' : ''}`}
           </p>
         </div>
         <Button asChild variant="outline">
-          <a href="/api/podcasts/rss.xml" target="_blank" rel="noopener noreferrer">
-            <Rss /> Feed RSS
+          <a href={podcastRssUrl(show)} target="_blank" rel="noopener noreferrer">
+            <Rss aria-hidden="true" /> Feed RSS
           </a>
         </Button>
       </div>
@@ -72,7 +79,18 @@ export default async function PodcastsPage({ searchParams }: Props) {
         </div>
       )}
 
-      {episodes.length === 0 ? (
+      {error ? (
+        <div className="text-center py-20" role="alert">
+          <p className="text-muted-foreground mb-4">
+            Algo deu errado ao buscar os podcasts. Tente novamente em instantes.
+          </p>
+          <Button asChild variant="outline">
+            <Link href={show ? `/podcasts?show=${encodeURIComponent(show)}` : '/podcasts'}>
+              Tentar novamente
+            </Link>
+          </Button>
+        </div>
+      ) : episodes.length === 0 ? (
         <p className="text-center py-20 text-muted-foreground">Nenhum episódio publicado ainda.</p>
       ) : (
         <div className="space-y-4">
@@ -80,7 +98,7 @@ export default async function PodcastsPage({ searchParams }: Props) {
         </div>
       )}
 
-      {meta.totalPages > 1 && (
+      {!error && meta.totalPages > 1 && (
         <div className="flex justify-center items-center gap-2 mt-10">
           {page > 1 && (
             <Button asChild variant="outline">

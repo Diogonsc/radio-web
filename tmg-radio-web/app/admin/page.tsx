@@ -1,106 +1,134 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+/**
+ * Dashboard só com dados reais da API (FE-05): now-playing/ouvintes,
+ * músicas e grade. Sem uptime/disco/audiência fictícios; erro ≠ vazio.
+ */
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import AdminLayout from '@/components/admin/AdminLayout';
-import AreaChart from '@/components/charts/AreaChart';
 import { useNowPlaying } from '@/hooks/useNowPlaying';
 import api from '@/lib/api';
 import { ScheduleEntry, Track } from '@/types';
 import { formatDuration } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
-const AUDIENCE = [6, 6.2, 6.4, 6.8, 7.2, 8.4, 11, 14, 16.5, 17.2, 17.4, 17.8];
-
 export default function AdminDashboard() {
-  const { nowPlaying } = useNowPlaying();
+  const { nowPlaying, isLoading: npLoading, isError: npError, retry: retryNowPlaying } = useNowPlaying();
   const [tracks, setTracks] = useState<Track[]>([]);
   const [nextShows, setNextShows] = useState<ScheduleEntry[]>([]);
-  const [uptime] = useState('14h 32m 05s');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    setError(false);
+    Promise.allSettled([api.get('/api/tracks'), api.get('/api/schedule/week')])
+      .then(([tr, sch]) => {
+        if (tr.status === 'fulfilled') {
+          setTracks((Array.isArray(tr.value.data) ? tr.value.data : []).slice(0, 4));
+        }
+        if (sch.status === 'fulfilled') {
+          const list: ScheduleEntry[] = Array.isArray(sch.value.data) ? sch.value.data : [];
+          setNextShows(list.slice(0, 3));
+        }
+        if (tr.status === 'rejected' || sch.status === 'rejected') setError(true);
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   useEffect(() => {
-    Promise.all([
-      api.get('/api/tracks').catch(() => ({ data: [] })),
-      api.get('/api/schedule/week').catch(() => ({ data: [] })),
-    ]).then(([tr, sch]) => {
-      setTracks((Array.isArray(tr.data) ? tr.data : []).slice(0, 4));
-      const list: ScheduleEntry[] = Array.isArray(sch.data) ? sch.data : [];
-      setNextShows(list.slice(0, 3));
-    });
-  }, []);
+    load();
+  }, [load]);
 
   return (
     <AdminLayout>
       <div className="p-8 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <Card>
             <CardHeader>
               <CardDescription>Status da transmissão</CardDescription>
               <CardTitle className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                {nowPlaying?.isLive ? 'Ao vivo' : 'No ar'}
+                <span
+                  className={`w-2 h-2 rounded-full ${npError ? 'bg-destructive' : nowPlaying ? 'bg-emerald-400' : 'bg-muted-foreground'}`}
+                  aria-hidden="true"
+                />
+                {npLoading
+                  ? 'Carregando…'
+                  : npError
+                    ? 'Sem informação'
+                    : nowPlaying?.isLive
+                      ? 'Ao vivo'
+                      : 'No ar (AutoDJ)'}
               </CardTitle>
             </CardHeader>
-            <CardContent><p className="text-xs text-muted-foreground">Uptime: {uptime}</p></CardContent>
+            <CardContent>
+              {npError ? (
+                <Button variant="link" size="sm" className="h-auto p-0" onClick={retryNowPlaying}>
+                  Tentar novamente
+                </Button>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {nowPlaying?.isLive && nowPlaying.streamerName
+                    ? `Apresentando: ${nowPlaying.streamerName}`
+                    : 'Fonte: now-playing da API'}
+                </p>
+              )}
+            </CardContent>
           </Card>
           <Card>
             <CardHeader>
               <CardDescription>Agora tocando</CardDescription>
-              <CardTitle className="truncate">{nowPlaying?.song.title || 'AutoDJ'}</CardTitle>
-            </CardHeader>
-            <CardContent><p className="text-sm text-muted-foreground truncate">{nowPlaying?.song.artist || 'TMG Rádio'}</p></CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardDescription>Ouvintes online</CardDescription>
-              <CardTitle>{(nowPlaying?.listeners || 0).toLocaleString('pt-BR')}</CardTitle>
-            </CardHeader>
-            <CardContent className="h-8"><AreaChart points={[4, 5, 5, 8, 10, 9, 12, 14]} height={32} /></CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardDescription>Espaço utilizado</CardDescription>
-              <CardTitle>4.2 GB <span className="text-sm text-muted-foreground">/ 5.0 GB</span></CardTitle>
+              <CardTitle className="truncate">
+                {npLoading ? 'Carregando…' : npError ? '—' : nowPlaying?.song.title || 'Sem informação'}
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <Progress value={84} />
-              <p className="text-xs text-muted-foreground mt-2">84% da capacidade</p>
+              <p className="text-sm text-muted-foreground truncate">
+                {npError ? 'Now-playing indisponível' : nowPlaying?.song.artist || 'TMG Rádio'}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardDescription>Ouvintes online agora</CardDescription>
+              <CardTitle>
+                {npLoading ? '…' : npError ? '—' : (nowPlaying?.listeners ?? 0).toLocaleString('pt-BR')}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground">
+                Contagem atual da API. Histórico de audiência: em breve (ver Estatísticas).
+              </p>
             </CardContent>
           </Card>
         </div>
 
-        <div className="grid xl:grid-cols-[1.6fr_0.8fr] gap-4">
-          <Card>
-            <CardHeader className="flex-row items-start justify-between space-y-0">
-              <div>
-                <CardTitle>Audiência (últimas 24h)</CardTitle>
-                <CardDescription>Pico de acesso às 19:00 BRT</CardDescription>
-              </div>
-              <div className="flex gap-2">
-                <Badge>24h</Badge>
-                <Badge variant="outline">7d</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="h-56">
-              <AreaChart points={AUDIENCE} labels={['00:00', '06:00', '12:00', '18:00', 'Agora']} />
-            </CardContent>
-          </Card>
+        {error && (
+          <div className="flex items-center gap-3 text-sm" role="alert">
+            <p className="text-destructive">Parte dos dados do painel não carregou.</p>
+            <Button variant="outline" size="sm" onClick={load}>Tentar novamente</Button>
+          </div>
+        )}
 
-          <Card>
-            <CardHeader className="flex-row items-center justify-between space-y-0">
-              <CardTitle>Próxima programação</CardTitle>
-              <Button asChild variant="ghost" size="sm"><Link href="/admin/programacao">↗</Link></Button>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(nextShows.length ? nextShows : [
-                { id: '1', title: 'Electronic Vibes', startTime: '14:00', endTime: '16:00', dj: { id: '1', name: 'DJ Marcus' }, dayOfWeek: 1, isRecurring: true },
-                { id: '2', title: 'Synthwave Sunset', startTime: '16:00', endTime: '18:00', dayOfWeek: 1, isRecurring: true },
-                { id: '3', title: 'Talk Show: Tech Today', startTime: '18:00', endTime: '20:00', dj: { id: '2', name: 'Sarah Jenkins' }, dayOfWeek: 1, isRecurring: true },
-              ] as ScheduleEntry[]).map((show) => (
+        <Card>
+          <CardHeader className="flex-row items-center justify-between space-y-0">
+            <CardTitle>Programação cadastrada</CardTitle>
+            <Button asChild variant="ghost" size="sm">
+              <Link href="/admin/programacao" aria-label="Abrir grade de programação">↗</Link>
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {loading ? (
+              <p className="text-sm text-muted-foreground">Carregando programação…</p>
+            ) : nextShows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {error ? 'Não foi possível carregar a programação.' : 'Nenhum programa cadastrado ainda.'}
+              </p>
+            ) : (
+              nextShows.map((show) => (
                 <Card key={show.id}>
                   <CardContent className="p-4">
                     <p className="text-xs text-muted-foreground mb-1">{show.startTime} – {show.endTime}</p>
@@ -108,15 +136,15 @@ export default function AdminDashboard() {
                     <p className="text-sm text-muted-foreground">{show.dj?.name || 'AutoDJ'}</p>
                   </CardContent>
                 </Card>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle>Músicas recentes</CardTitle>
-            <Button asChild variant="link"><Link href="/admin/musicas">Ver histórico →</Link></Button>
+            <Button asChild variant="link"><Link href="/admin/musicas">Ver biblioteca →</Link></Button>
           </CardHeader>
           <CardContent>
             <Table>
@@ -124,12 +152,18 @@ export default function AdminDashboard() {
                 <TableRow>
                   <TableHead>Título</TableHead>
                   <TableHead>Artista</TableHead>
-                  <TableHead className="text-right">Horário</TableHead>
+                  <TableHead className="text-right">Duração</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {tracks.length === 0 ? (
-                  <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">Nenhuma música recente.</TableCell></TableRow>
+                {loading ? (
+                  <TableRow><TableCell colSpan={3} className="text-center text-muted-foreground">Carregando…</TableCell></TableRow>
+                ) : tracks.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="text-center text-muted-foreground">
+                      {error ? 'Não foi possível carregar as músicas.' : 'Nenhuma música cadastrada ainda.'}
+                    </TableCell>
+                  </TableRow>
                 ) : tracks.map((track) => (
                   <TableRow key={track.id}>
                     <TableCell className="font-medium">{track.title}</TableCell>

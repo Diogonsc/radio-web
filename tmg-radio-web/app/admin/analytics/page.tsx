@@ -1,76 +1,79 @@
 'use client';
 
-import { useState } from 'react';
+/**
+ * Analytics honesto (FE-05/ST-08): a API só expõe ouvintes AGORA
+ * (now-playing). Histórico/picos/dispositivos não existem — "em breve",
+ * sem números fictícios apresentados como reais.
+ */
 import AdminLayout from '@/components/admin/AdminLayout';
-import AreaChart from '@/components/charts/AreaChart';
-import { Badge } from '@/components/ui/badge';
+import { useNowPlaying } from '@/hooks/useNowPlaying';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
-const RANGES = ['Hoje', '7 dias', '30 dias', 'Personalizado'];
-const WEEK = [0.4, 0.5, 2.8, 5.2, 6.4, 6.8, 5.5];
-const HOURS = [0.6, 0.5, 0.4, 1.2, 3.4, 5.8, 6.2, 7.1, 6.8, 7.2, 5.4, 3.2];
-
 export default function AnalyticsPage() {
-  const [range, setRange] = useState('7 dias');
+  const { nowPlaying, isLoading, isError, retry } = useNowPlaying();
 
   return (
-    <AdminLayout title="Analytics de audiência" subtitle="Acompanhe o crescimento da estação e o engajamento dos ouvintes.">
+    <AdminLayout title="Estatísticas de audiência" subtitle="Dados reais disponíveis hoje; histórico em breve.">
       <div className="p-8 space-y-6">
-        <div className="flex justify-end gap-2">
-          {RANGES.map((item) => (
-            <Button key={item} size="sm" variant={range === item ? 'secondary' : 'ghost'} onClick={() => setRange(item)}>
-              {item}
-            </Button>
-          ))}
-        </div>
-        <div className="grid md:grid-cols-4 gap-4">
-          {[
-            { label: 'Total de ouvintes', value: '124.592', extra: '+12,5% vs período' },
-            { label: 'Pico atual', value: '8.402', extra: 'Sexta às 20:00' },
-            { label: 'Sessão média', value: '42 min', extra: '-2,1% último período' },
-            { label: 'Músicas tocadas', value: '18.400', extra: '12 playlists únicas' },
-          ].map((card) => (
-            <Card key={card.label}>
-              <CardHeader>
-                <CardDescription>{card.label}</CardDescription>
-                <CardTitle className="font-display text-3xl">{card.value}</CardTitle>
-              </CardHeader>
-              <CardContent><p className="text-xs text-muted-foreground">{card.extra}</p></CardContent>
-            </Card>
-          ))}
-        </div>
-        <Card>
-          <CardHeader>
-            <CardTitle>Audiência ao longo do tempo</CardTitle>
-            <CardDescription>Conexões ativas por hora</CardDescription>
-          </CardHeader>
-          <CardContent className="h-64">
-            <AreaChart points={WEEK} labels={['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']} />
-          </CardContent>
-        </Card>
-        <div className="grid lg:grid-cols-[1.3fr_0.7fr] gap-4">
+        <div className="grid md:grid-cols-3 gap-4">
           <Card>
             <CardHeader>
-              <CardTitle>Horários de pico</CardTitle>
-              <CardDescription>Volume médio de conexões por hora do dia</CardDescription>
+              <CardDescription>Ouvintes online agora</CardDescription>
+              <CardTitle className="font-display text-3xl">
+                {isLoading ? '…' : isError ? '—' : (nowPlaying?.listeners ?? 0).toLocaleString('pt-BR')}
+              </CardTitle>
             </CardHeader>
-            <CardContent className="flex items-end gap-2 h-44">
-              {HOURS.map((v, i) => <div key={i} className="flex-1 rounded-t-md bg-primary/70" style={{ height: `${v * 12}%` }} />)}
+            <CardContent>
+              {isError ? (
+                <Button variant="link" size="sm" className="h-auto p-0" onClick={retry}>
+                  Não foi possível carregar — tentar novamente
+                </Button>
+              ) : (
+                <p className="text-xs text-muted-foreground">Atualizado a cada 15s via now-playing da API.</p>
+              )}
             </CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle>Distribuição de dispositivos</CardTitle></CardHeader>
+            <CardHeader>
+              <CardDescription>Agora tocando</CardDescription>
+              <CardTitle className="truncate">
+                {isLoading ? 'Carregando…' : isError ? '—' : nowPlaying?.song.title || 'Sem informação'}
+              </CardTitle>
+            </CardHeader>
             <CardContent>
-              <div className="text-center font-display text-4xl mb-6">55%</div>
-              <ul className="space-y-2 text-sm text-muted-foreground">
-                <li className="flex justify-between"><span>App mobile</span><Badge variant="secondary">55%</Badge></li>
-                <li className="flex justify-between"><span>Player web</span><Badge variant="outline">30%</Badge></li>
-                <li className="flex justify-between"><span>Smart speakers</span><Badge variant="outline">15%</Badge></li>
-              </ul>
+              <p className="text-xs text-muted-foreground truncate">
+                {isError ? 'Now-playing indisponível' : nowPlaying?.song.artist || 'TMG Rádio'}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardDescription>Transmissão</CardDescription>
+              <CardTitle>
+                {isLoading ? '…' : isError ? 'Sem informação' : nowPlaying?.isLive ? 'Ao vivo' : 'AutoDJ'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-xs text-muted-foreground">
+                {nowPlaying?.isLive && nowPlaying.streamerName
+                  ? `Apresentando: ${nowPlaying.streamerName}`
+                  : 'Status atual da API'}
+              </p>
             </CardContent>
           </Card>
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Histórico de audiência — em breve</CardTitle>
+            <CardDescription>
+              Totais por período, picos, horários de maior audiência e dispositivos ainda não
+              são coletados pela API. Quando a coleta de snapshots existir, os relatórios
+              aparecerão aqui com dados reais — nenhum número é estimado ou simulado nesta tela.
+            </CardDescription>
+          </CardHeader>
+        </Card>
       </div>
     </AdminLayout>
   );

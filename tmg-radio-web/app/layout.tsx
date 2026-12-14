@@ -1,21 +1,15 @@
 import type { Metadata } from 'next';
 import '@/styles/globals.css';
 import { AuthProvider } from '@/hooks/useAuth';
+import { PlayerProvider } from '@/hooks/usePlayer';
 import AppChrome from '@/components/layout/AppChrome';
 
 export const metadata: Metadata = {
   title: { default: 'TMG Rádio Web', template: '%s | TMG Rádio' },
-  description: 'Crie, transmita e gerencie sua rádio online com qualidade profissional.',
+  description: 'Ouça a TMG Rádio ao vivo, confira a programação e os podcasts.',
   manifest: '/manifest.json',
-  themeColor: '#5360F1',
-  openGraph: {
-    type: 'website',
-    siteName: 'TMG Rádio Web',
-    title: 'TMG Rádio Web',
-    description: 'Crie, transmita e gerencie sua rádio online com qualidade profissional.',
-    images: [{ url: '/images/og-cover.jpg', width: 1200, height: 630 }],
-  },
-  twitter: { card: 'summary_large_image' },
+  // Sem og:image/apple-touch-icon: os arquivos não existem em public/ (FE-11);
+  // não referenciar assets inexistentes.
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -24,11 +18,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-        <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+        <meta name="theme-color" content="#5360F1" />
       </head>
       <body className="min-h-screen bg-background text-foreground">
         <AuthProvider>
-          <AppChrome>{children}</AppChrome>
+          {/* Player global: montado uma vez na raiz — navegar não para o áudio. */}
+          <PlayerProvider>
+            <AppChrome>{children}</AppChrome>
+          </PlayerProvider>
         </AuthProvider>
       </body>
     </html>

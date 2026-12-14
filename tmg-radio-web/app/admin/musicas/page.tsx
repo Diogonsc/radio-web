@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Upload } from 'lucide-react';
 import AdminLayout from '@/components/admin/AdminLayout';
@@ -20,15 +20,15 @@ export default function MusicasPage() {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const { data } = await api.get('/api/tracks', { params: { search } });
       setTracks(Array.isArray(data) ? data : []);
     } catch { setError('Erro ao carregar músicas'); }
     finally { setLoading(false); }
-  };
+  }, [search]);
 
-  useEffect(() => { load(); }, [search]);
+  useEffect(() => { load(); }, [load]);
 
   const handleDelete = async (id: string, title: string) => {
     if (!confirm(`Remover "${title}"?`)) return;
@@ -44,7 +44,7 @@ export default function MusicasPage() {
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild size="sm"><Link href="/admin/upload"><Upload /> Upload</Link></Button>
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar na biblioteca..." className="max-w-sm" />
-          <p className="ml-auto text-xs text-muted-foreground">Armazenamento 4.2 GB / 5.0 GB</p>
+          <p className="ml-auto text-xs text-muted-foreground">{loading ? 'Carregando…' : `${tracks.length} música(s) na biblioteca`}</p>
         </div>
 
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

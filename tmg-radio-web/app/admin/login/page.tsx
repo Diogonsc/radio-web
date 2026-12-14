@@ -2,14 +2,12 @@
 
 import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { ArrowRight, Lock, Mail } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { LogoMark } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Card, CardContent } from '@/components/ui/card';
 
@@ -38,7 +36,7 @@ function WavePanel() {
       <div className="relative z-10 max-w-md">
         <h2 className="font-display text-5xl font-semibold leading-tight mb-4">Sintonize o futuro</h2>
         <p className="text-muted-foreground text-lg">
-          A plataforma definitiva para gerenciar, transmitir e monetizar sua rádio online.
+          Painel da equipe da TMG Rádio: programação, biblioteca, podcasts e transmissão.
         </p>
       </div>
     </div>
@@ -50,7 +48,6 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -59,8 +56,8 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
     try {
-      await login(email, password);
-      router.push('/admin');
+      const user = await login(email, password);
+      router.push(user?.role === 'DJ' ? '/dj' : '/admin');
     } catch (err: any) {
       setError(err?.response?.data?.message || 'E-mail ou senha inválidos');
     } finally {
@@ -105,12 +102,7 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Senha</Label>
-                  <Button type="button" variant="link" className="h-auto p-0 text-xs">
-                    Esqueci minha senha
-                  </Button>
-                </div>
+                <Label htmlFor="password">Senha</Label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                   <Input
@@ -126,11 +118,6 @@ export default function LoginPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(!!v)} />
-                <Label htmlFor="remember" className="font-normal text-muted-foreground">Lembrar de mim</Label>
-              </div>
-
               <Button type="submit" disabled={loading} className="w-full">
                 {loading ? 'Entrando...' : 'Entrar'}
                 <ArrowRight />
@@ -138,10 +125,8 @@ export default function LoginPage() {
             </form>
 
             <p className="mt-8 text-sm text-muted-foreground">
-              Não tem uma conta?{' '}
-              <Button asChild variant="link" className="h-auto p-0">
-                <Link href="/criar">Criar conta</Link>
-              </Button>
+              Acesso restrito à equipe da rádio. Esqueceu a senha ou precisa de uma
+              conta? Fale com a administração da estação.
             </p>
           </div>
         </CardContent>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Plus, X } from 'lucide-react';
 import AdminLayout from '@/components/admin/AdminLayout';
@@ -20,7 +20,7 @@ export default function PlaylistEditorPage() {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const [pl, tr] = await Promise.all([api.get('/api/playlists'), api.get('/api/tracks')]);
       const list: Playlist[] = Array.isArray(pl.data) ? pl.data : [];
@@ -29,9 +29,9 @@ export default function PlaylistEditorPage() {
       setName(found?.name || '');
       setTracks(Array.isArray(tr.data) ? tr.data : []);
     } catch { setError('Erro ao carregar editor'); }
-  };
+  }, [id]);
 
-  useEffect(() => { load(); }, [id]);
+  useEffect(() => { load(); }, [load]);
 
   const add = async (trackId: string) => {
     try { await api.post(`/api/playlists/${id}/tracks`, { trackId }); load(); }

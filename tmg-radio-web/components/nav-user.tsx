@@ -4,7 +4,6 @@ import Link from "next/link"
 import {
   BadgeCheck,
   ChevronsUpDown,
-  CreditCard,
   LogOut,
   Radio,
 } from "lucide-react"
@@ -95,12 +94,6 @@ export function NavUser({
                 <Link href="/admin/configuracoes">
                   <BadgeCheck />
                   Conta
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/admin/assinatura">
-                  <CreditCard />
-                  Assinatura
                 </Link>
               </DropdownMenuItem>
             </DropdownMenuGroup>

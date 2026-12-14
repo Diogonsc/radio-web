@@ -1,9 +1,6 @@
 import useSWR from 'swr';
 import { NowPlayingData } from '@/types';
-
-const NOWPLAYING_URL =
-  process.env.NEXT_PUBLIC_NOWPLAYING_URL ||
-  'http://localhost:3001/api/nowplaying';
+import { NOWPLAYING_URL } from '@/lib/config';
 
 const fetcher = (url: string): Promise<NowPlayingData> =>
   fetch(url).then((r) => {
@@ -12,28 +9,21 @@ const fetcher = (url: string): Promise<NowPlayingData> =>
   });
 
 export function useNowPlaying() {
-  const { data, error, isLoading } = useSWR<NowPlayingData>(
+  const { data, error, isLoading, mutate } = useSWR<NowPlayingData>(
     NOWPLAYING_URL,
     fetcher,
     {
       refreshInterval: 15_000,
       revalidateOnFocus: true,
       dedupingInterval: 10_000,
-      fallbackData: {
-        song: { title: 'Carregando...', artist: '', album: '', art: '' },
-        elapsed: 0,
-        duration: 0,
-        isLive: false,
-        streamerName: '',
-        listeners: 0,
-        streamUrl: '',
-      },
+      // Sem fallbackData fictício: quem consome distingue carregando/erro/vazio.
     },
   );
 
   return {
     nowPlaying: data,
     isError: !!error,
-    isLoading,
+    isLoading: isLoading && !data,
+    retry: () => void mutate(),
   };
 }
