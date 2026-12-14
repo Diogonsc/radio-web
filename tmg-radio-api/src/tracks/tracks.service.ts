@@ -1,0 +1,122 @@
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+import { AzuraCastService } from '../azuracast/azuracast.service';
+import { CreateTrackDto, UpdateTrackDto, TrackQueryDto } from './dto/tracks.dto';
+
+const ALLOWED_MIME_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/x-aac', 'audio/mp4'];
+const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
+
+@Injectable()
+export class TracksService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly azuracast: AzuraCastService,
+  ) {}
+
+  async upload(file: Express.Multer.File, dto: CreateTrackDto) {
+    if (!ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+      throw new BadRequestException(
+        'Formato inválido. Use MP3 ou AAC.',
+      );
+    }
+    if (file.size > MAX_FILE_SIZE) {
+      throw new BadRequestException('Arquivo muito grande. Máximo 50MB.');
+    }
+
+    // Envia para AzuraCast
+    const azFile = await this.azuracast.uploadFile(
+      file.buffer,
+      file.originalname,
+      file.mimetype,
+    );
+
+    // Atualiza metadados no AzuraCast
+    await this.azuracast.updateFileMeta(azFile.id, {
+      title: dto.title,
+      artist: dto.artist,
+      album: dto.album,
+      genre: dto.genre,
+    }).catch(() => null); // não bloqueia se falhar
+
+    // Salva no banco
+    const track = await this.prisma.track.create({
+      data: {
+        title: dto.title,
+        artist: dto.artist,
+        album: dto.album,
+        genre: dto.genre,
+        durationSeconds: azFile.media?.length || 0,
+        azuracastFileId: azFile.id,
+        artUrl: azFile.media?.art || null,
+        fileSizeBytes: file.size,
+      },
+    });
+
+    return track;
+  }
+
+  async findAll(query: TrackQueryDto) {
+    const where: any = { isActive: true };
+
+    if (query.search) {
+      where.OR = [
+        { title: { contains: query.search, mode: 'insensitive' } },
+        { artist: { contains: query.search, mode: 'insensitive' } },
+        { album: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+    if (query.genre) {
+      where.genre = { contains: query.genre, mode: 'insensitive' };
+    }
+    if (query.artist) {
+      where.artist = { contains: query.artist, mode: 'insensitive' };
+    }
+
+    return this.prisma.track.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async findOne(id: string) {
+    const track = await this.prisma.track.findUnique({ where: { id } });
+    if (!track) throw new NotFoundException('Música não encontrada');
+    return track;
+  }
+
+  async update(id: string, dto: UpdateTrackDto) {
+    const track = await this.findOne(id);
+
+    // Sincroniza metadados no AzuraCast
+    await this.azuracast.updateFileMeta(track.azuracastFileId, {
+      title: dto.title,
+      artist: dto.artist,
+      album: dto.album,
+      genre: dto.genre,
+    }).catch(() => null);
+
+    return this.prisma.track.update({
+      where: { id },
+      data: dto,
+    });
+  }
+
+  async remove(id: string) {
+    const track = await this.findOne(id);
+
+    // Remove do AzuraCast
+    await this.azuracast.deleteFile(track.azuracastFileId).catch(() => null);
+
+    // Soft delete
+    await this.prisma.track.update({
+      where: { id },
+      data: { isActive: false },
+    });
+
+    return { message: 'Música removida com sucesso' };
+  }
+}

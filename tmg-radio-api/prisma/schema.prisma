@@ -1,0 +1,143 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DJ
+}
+
+model User {
+  id                    String     @id @default(cuid())
+  name                  String
+  email                 String     @unique
+  password              String
+  role                  Role       @default(DJ)
+  avatarUrl             String?
+  bio                   String?
+  azuracastStreamerId   Int?
+  streamPassword        String?
+  streamUsername        String?
+  isActive              Boolean    @default(true)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  schedules             Schedule[]
+  episodes              Episode[]
+
+  @@map("users")
+}
+
+model Track {
+  id                String         @id @default(cuid())
+  title             String
+  artist            String
+  album             String?
+  genre             String?
+  durationSeconds   Int
+  azuracastFileId   Int            @unique
+  artUrl            String?
+  fileSizeBytes     Int?
+  isActive          Boolean        @default(true)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  playlistTracks    PlaylistTrack[]
+
+  @@map("tracks")
+}
+
+model Playlist {
+  id              String         @id @default(cuid())
+  name            String
+  type            PlaylistType   @default(GENERAL)
+  weight          Int            @default(1)
+  azuracastId     Int            @unique
+  isActive        Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  playlistTracks  PlaylistTrack[]
+
+  @@map("playlists")
+}
+
+enum PlaylistType {
+  GENERAL
+  JINGLES
+  SPOTS
+  SPECIAL
+}
+
+model PlaylistTrack {
+  id          String   @id @default(cuid())
+  playlist    Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  playlistId  String
+  track       Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  trackId     String
+  order       Int      @default(0)
+
+  @@unique([playlistId, trackId])
+  @@map("playlist_tracks")
+}
+
+model Spot {
+  id              String    @id @default(cuid())
+  name            String
+  advertiser      String
+  audioUrl        String
+  azuracastFileId Int       @unique
+  intervalMinutes Int       @default(30)
+  startsAt        DateTime?
+  endsAt          DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("spots")
+}
+
+model Schedule {
+  id            String    @id @default(cuid())
+  title         String
+  description   String?
+  dj            User?     @relation(fields: [djId], references: [id], onDelete: SetNull)
+  djId          String?
+  dayOfWeek     Int
+  startTime     String
+  endTime       String
+  isRecurring   Boolean   @default(true)
+  overrideDate  DateTime?
+  coverImageUrl String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@map("schedules")
+}
+
+model Episode {
+  id              String    @id @default(cuid())
+  title           String
+  description     String?
+  showName        String
+  dj              User?     @relation(fields: [djId], references: [id], onDelete: SetNull)
+  djId            String?
+  audioUrl        String
+  durationSeconds Int
+  fileSizeBytes   Int
+  season          Int?
+  episodeNumber   Int?
+  coverImageUrl   String?
+  isPublished     Boolean   @default(true)
+  publishedAt     DateTime  @default(now())
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@map("episodes")
+}
