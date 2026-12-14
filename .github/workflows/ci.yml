@@ -48,4 +48,4 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          NEXT_PUBLIC_API_URL: https://api.tmgradio.com.br/api
+          NEXT_PUBLIC_API_URL: https://api.tmgradio.com.br

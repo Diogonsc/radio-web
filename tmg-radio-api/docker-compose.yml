@@ -84,12 +84,15 @@ services:
     build:
       context: ../tmg-radio-web
       dockerfile: Dockerfile
+      args:
+        # Origem da API SEM sufixo /api (o front acrescenta /api/...).
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.tmgradio.com.br}
     container_name: tmg_web
     ports:
       - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.tmgradio.com.br/api}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-https://api.tmgradio.com.br}
       TZ: America/Sao_Paulo
     depends_on:
       - api
